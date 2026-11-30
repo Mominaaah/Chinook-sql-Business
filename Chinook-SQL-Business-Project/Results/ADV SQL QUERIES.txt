@@ -1,0 +1,127 @@
+TEAM 2: EXECUTIVE MANAGEMENT INSIGHTS (A1 - A7)
+Focused on Catalog Monetization & Strategy
+
+
+A1: Genre Revenue Contribution & Market Share
+
+SELECT 
+    g.Name AS genre_name,
+    COUNT(DISTINCT il.InvoiceId) AS total_transactions,
+    ROUND(SUM(il.UnitPrice * il.Quantity), 2) AS total_revenue,
+    ROUND(100.0 * SUM(il.UnitPrice * il.Quantity) / (SELECT SUM(Total) FROM Invoice), 1) AS revenue_share_pct
+FROM Genre g
+JOIN Track t ON g.GenreId = t.GenreId
+JOIN InvoiceLine il ON t.TrackId = il.TrackId
+GROUP BY g.GenreId, g.Name
+ORDER BY total_revenue DESC;
+
+
+A2: Top-Earning Artists / Band Profitability
+
+SELECT 
+    ar.ArtistId,
+    ar.Name AS artist_name,
+    COUNT(DISTINCT t.TrackId) AS catalog_track_count,
+    ROUND(SUM(il.UnitPrice * il.Quantity), 2) AS total_artist_revenue,
+    RANK() OVER (ORDER BY SUM(il.UnitPrice * il.Quantity) DESC) AS revenue_rank
+FROM Artist ar
+JOIN Album al ON ar.ArtistId = al.AlbumId
+JOIN Track t ON al.AlbumId = t.AlbumId
+JOIN InvoiceLine il ON t.TrackId = il.TrackId
+GROUP BY ar.ArtistId, ar.Name
+ORDER BY total_artist_revenue DESC
+LIMIT 15;
+
+
+A3: Cumulative Revenue Velocity (Running Total)
+
+WITH monthly AS (
+    SELECT 
+        STRFTIME('%Y-%m', InvoiceDate) AS revenue_month,
+        ROUND(SUM(Total), 2) AS monthly_revenue
+    FROM Invoice
+    GROUP BY revenue_month
+)
+SELECT 
+    revenue_month,
+    monthly_revenue,
+    ROUND(SUM(monthly_revenue) OVER (ORDER BY revenue_month ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW), 2) AS cumulative_revenue
+FROM monthly
+ORDER BY revenue_month;
+
+
+
+A4: Month-over-Month Revenue Growth Momentum
+
+WITH monthly AS (
+    SELECT 
+        STRFTIME('%Y-%m', InvoiceDate) AS revenue_month,
+        ROUND(SUM(Total), 2) AS monthly_revenue
+    FROM Invoice
+    GROUP BY revenue_month
+)
+SELECT 
+    revenue_month,
+    monthly_revenue,
+    LAG(monthly_revenue) OVER (ORDER BY revenue_month) AS prior_month_revenue,
+    ROUND(monthly_revenue - LAG(monthly_revenue) OVER (ORDER BY revenue_month), 2) AS absolute_growth,
+    ROUND(100.0 * (monthly_revenue - LAG(monthly_revenue) OVER (ORDER BY revenue_month)) / LAG(monthly_revenue) OVER (ORDER BY revenue_month), 1) AS mom_growth_percentage
+FROM monthly
+ORDER BY revenue_month;
+
+
+
+A5: Media Format / Delivery Channel Performance
+
+SELECT 
+    mt.Name AS media_format,
+    COUNT(il.InvoiceLineId) AS units_sold,
+    ROUND(SUM(il.UnitPrice * il.Quantity), 2) AS format_revenue,
+    ROUND(100.0 * SUM(il.UnitPrice * il.Quantity) / (SELECT SUM(Total) FROM Invoice), 1) AS format_revenue_share
+FROM MediaType mt
+JOIN Track t ON mt.MediaTypeId = t.MediaTypeId
+JOIN InvoiceLine il ON t.TrackId = il.TrackId
+GROUP BY mt.MediaTypeId, mt.Name
+ORDER BY format_revenue DESC;
+
+
+
+A6: Dead Stock / Unsold Catalog Audit (Catalog Optimization)
+
+SELECT 
+    t.TrackId,
+    t.Name AS track_name,
+    ar.Name AS artist_name,
+    g.Name AS genre_name,
+    t.UnitPrice
+FROM Track t
+JOIN Album al ON t.AlbumId = al.AlbumId
+JOIN Artist ar ON al.ArtistId = ar.ArtistId
+JOIN Genre g ON t.GenreId = g.GenreId
+LEFT JOIN InvoiceLine il ON t.TrackId = il.TrackId
+WHERE il.InvoiceLineId IS NULL;
+
+
+
+A7: Regional Genre Preferences (Top Performing Genre by Country)
+
+WITH regional_genre AS (
+    SELECT 
+        c.Country,
+        g.Name AS genre_name,
+        ROUND(SUM(il.UnitPrice * il.Quantity), 2) AS genre_revenue,
+        ROW_NUMBER() OVER (PARTITION BY c.Country ORDER BY SUM(il.UnitPrice * il.Quantity) DESC) as genre_rank
+    FROM Customer c
+    JOIN Invoice i ON c.CustomerId = i.CustomerId
+    JOIN InvoiceLine il ON i.InvoiceId = il.InvoiceId
+    JOIN Track t ON il.TrackId = t.TrackId
+    JOIN Genre g ON t.GenreId = g.GenreId
+    GROUP BY c.Country, g.GenreId, g.Name
+)
+SELECT 
+    Country,
+    genre_name AS top_genre,
+    genre_revenue
+FROM regional_genre
+WHERE genre_rank = 1
+ORDER BY genre_revenue DESC;
